@@ -1,15 +1,27 @@
 // --- Authentication & Session Management Script ---
 
 document.addEventListener('DOMContentLoaded', () => {
+  const ui = window.UniverseUI || {};
   const loginForm = document.getElementById('login-form');
   const usernameInput = document.getElementById('input-username');
   const passwordInput = document.getElementById('input-password');
   const errorBox = document.getElementById('login-error');
   const errorText = document.getElementById('login-error-text');
 
-  // Fast Demo Buttons
+  const hideEl = (el) => {
+    if (!el) return;
+    if (ui.setHidden) ui.setHidden(el, true);
+    else el.classList.add('hidden');
+  };
+
+  const showEl = (el) => {
+    if (!el) return;
+    if (ui.setHidden) ui.setHidden(el, false);
+    else el.classList.remove('hidden');
+  };
+
   const demoAdminBtn = document.getElementById('demo-admin-btn');
-  if (demoAdminBtn) {
+  if (demoAdminBtn && usernameInput && passwordInput) {
     demoAdminBtn.addEventListener('click', () => {
       usernameInput.value = 'admin';
       passwordInput.value = 'admin123';
@@ -17,26 +29,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const demoUserBtn = document.getElementById('demo-user-btn');
-  if (demoUserBtn) {
+  if (demoUserBtn && usernameInput && passwordInput) {
     demoUserBtn.addEventListener('click', () => {
       usernameInput.value = 'user1';
       passwordInput.value = 'user123';
     });
   }
 
-  // Handle Login Submission
   if (loginForm) {
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      errorBox.classList.add('hidden');
+      hideEl(errorBox);
 
       try {
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            username: usernameInput.value.trim(),
-            password: passwordInput.value.trim()
+            username: (usernameInput?.value || '').trim(),
+            password: (passwordInput?.value || '').trim()
           })
         });
 
@@ -45,44 +56,50 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.success) {
           localStorage.setItem('currentUser', JSON.stringify(data.user));
 
-          // Redirect teacher to dedicated dashboard file
           if (data.user.role === 'teacher') {
             window.location.href = '/teacher-dashboard';
             return;
           }
 
-          document.getElementById('view-login').classList.add('hidden');
-          document.getElementById('main-header').classList.remove('hidden');
+          hideEl(document.getElementById('view-login'));
+          showEl(document.getElementById('main-header'));
 
-          document.getElementById('header-user-name').textContent = data.user.username;
-          document.getElementById('header-user-role').textContent = data.user.role;
+          const nameEl = document.getElementById('header-user-name');
+          const roleEl = document.getElementById('header-user-role');
+          if (nameEl) nameEl.textContent = data.user.username;
+          if (roleEl) roleEl.textContent = data.user.role;
 
           if (data.user.role === 'admin') {
-            document.getElementById('view-admin').classList.remove('hidden');
+            showEl(document.getElementById('view-admin'));
             if (typeof loadAdminUsers === 'function') loadAdminUsers();
             if (typeof loadTopicsMaster === 'function') loadTopicsMaster();
           } else {
-            document.getElementById('view-participant').classList.remove('hidden');
+            showEl(document.getElementById('view-participant'));
             const topics = data.user.assignedTopics || ['default'];
             if (typeof loadParticipantQuiz === 'function') loadParticipantQuiz(topics[0]);
           }
+
+          if (ui.renderIcons) ui.renderIcons(document);
         } else {
-          errorText.textContent = data.message || 'Invalid login details';
-          errorBox.classList.remove('hidden');
+          if (errorText) errorText.textContent = data.message || 'Invalid login details';
+          showEl(errorBox);
         }
       } catch (err) {
-        errorText.textContent = 'Server connection error';
-        errorBox.classList.remove('hidden');
+        if (errorText) errorText.textContent = 'Server connection error';
+        showEl(errorBox);
       }
     });
   }
 
-  // Logout Handler
   const logoutBtn = document.getElementById('logout-btn');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
-      localStorage.removeItem('currentUser');
-      window.location.reload();
+      if (ui.clearSessionAndRedirect) {
+        ui.clearSessionAndRedirect(window.location.pathname || '/');
+      } else {
+        localStorage.removeItem('currentUser');
+        window.location.reload();
+      }
     });
   }
 });

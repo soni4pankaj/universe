@@ -1,68 +1,78 @@
 // --- Teacher Dashboard & Socket Room Management Script ---
 
+const teacherQuestionsCache = new Map();
 
-// Example snippet to include inside your teacher.js on load
-// --- Teacher Dashboard & Socket Room Management Script ---
-
-// Updated loadTeacherData using localStorage to prevent 401 Unauthorized errors
-async function loadTeacherData() {
-  const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
-  
-  if (currentUser && currentUser.username) {
-    const assignedTopics = currentUser.assignedTopics || ['default'];
-    
-    // Populate your teacher dashboard topic dropdown or list here
-    const topicSelect = document.getElementById('topicSelect'); 
-    if (topicSelect) {
-      topicSelect.innerHTML = '';
-      assignedTopics.forEach(topic => {
-        const option = document.createElement('option');
-        option.value = topic;
-        option.textContent = topic;
-        topicSelect.appendChild(option);
-      });
-    }
+function renderTeacherIcons(root = document) {
+  if (window.UniverseUI && typeof window.UniverseUI.renderIcons === 'function') {
+    window.UniverseUI.renderIcons(root);
   }
 }
 
-// Call this when the teacher dashboard loads
-document.addEventListener('DOMContentLoaded', loadTeacherData);
-
-
-// Fetch latest user details from backend to ensure assigned topics are always up to date
-async function refreshTeacherProfile() {
-  const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
-  if (!currentUser.username) return;
-
-  try {
-    const res = await fetch('/api/admin/users');
-    const data = await res.json();
-    if (data.success) {
-      const freshUser = data.users.find(u => u.username === currentUser.username);
-      if (freshUser) {
-        currentUser.assignedTopics = freshUser.assignedTopics || ['default'];
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        
-        if (typeof initTeacherDashboard === 'function') {
-          initTeacherDashboard(currentUser);
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Failed to refresh teacher profile:', err);
+function escapeTeacherHtml(value) {
+  if (window.UniverseUI && typeof window.UniverseUI.escapeHtml === 'function') {
+    return window.UniverseUI.escapeHtml(value);
   }
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getStoredUser() {
+  if (window.UniverseUI && typeof window.UniverseUI.getCurrentUser === 'function') {
+    return window.UniverseUI.getCurrentUser() || {};
+  }
+  try {
+    return JSON.parse(localStorage.getItem('currentUser') || '{}');
+  } catch (_) {
+    return {};
+  }
+}
+
+function showTeacherNotice(message) {
+  const alertBox = document.getElementById('teacher-alert-msg');
+  if (alertBox) {
+    alertBox.textContent = message;
+    alertBox.classList.remove('hidden');
+  }
+  alert(message);
+}
+
+function clearTeacherNotice() {
+  const alertBox = document.getElementById('teacher-alert-msg');
+  if (alertBox) {
+    alertBox.textContent = '';
+    alertBox.classList.add('hidden');
+  }
+}
+
+async function topicHasQuestions(topic) {
+  if (!topic || topic === 'default') return false;
+  const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/questions`);
+  if (!res.ok) return false;
+  const data = await res.json();
+  const questions = Array.isArray(data?.questions) ? data.questions : [];
+  return Boolean(data?.success) && questions.length > 0;
 }
 
 // Global Teacher Dashboard Initialization (Restricted to assigned topics only)
-window.initTeacherDashboard = function(user) {
-  const topics = user && user.assignedTopics && user.assignedTopics.length > 0 ? user.assignedTopics : ['default'];
+window.initTeacherDashboard = function (user) {
+  const activeUser = user && Object.keys(user).length > 0 ? user : getStoredUser();
+  const topics = activeUser && Array.isArray(activeUser.assignedTopics) && activeUser.assignedTopics.length > 0
+    ? activeUser.assignedTopics
+    : ['default'];
 
   // 1. Populate Quiz Room Topic Select
   const topicSelect = document.getElementById('teacher-topic-select');
   if (topicSelect) {
     topicSelect.innerHTML = '';
-    topics.forEach(topic => {
-      topicSelect.innerHTML += `<option value="${topic}">${topic}</option>`;
+    topics.forEach((topic) => {
+      const opt = document.createElement('option');
+      opt.value = topic;
+      opt.textContent = topic;
+      topicSelect.appendChild(opt);
     });
   }
 
@@ -70,67 +80,127 @@ window.initTeacherDashboard = function(user) {
   const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
   if (manageTopicSelect) {
     manageTopicSelect.innerHTML = '';
-    topics.forEach(topic => {
-      manageTopicSelect.innerHTML += `<option value="${topic}">${topic}</option>`;
+    topics.forEach((topic) => {
+      const opt = document.createElement('option');
+      opt.value = topic;
+      opt.textContent = topic;
+      manageTopicSelect.appendChild(opt);
     });
   }
 
   // 3. Update the chapter modal topic selector if present
   const modalChapterTopic = document.getElementById('modal-chapter-topic');
   if (modalChapterTopic) {
-    modalChapterTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
+    modalChapterTopic.innerHTML = '';
+    topics.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      modalChapterTopic.appendChild(opt);
+    });
   }
-  
+
   // 4. Restrict question modal topic dropdown as well
   const modalQuestionTopic = document.getElementById('modal-question-topic');
   if (modalQuestionTopic) {
-    modalQuestionTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
+    modalQuestionTopic.innerHTML = '';
+    topics.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      modalQuestionTopic.appendChild(opt);
+    });
   }
+
+  renderTeacherIcons(document);
 };
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Refresh profile details on load to secure latest assigned topics
-  refreshTeacherProfile();
+  const currentUser = getStoredUser();
+  if (currentUser && currentUser.username) {
+    const headerName = document.getElementById('header-user-name');
+    if (headerName) headerName.textContent = currentUser.username;
+    window.initTeacherDashboard(currentUser);
+  }
 
   const createRoomBtn = document.getElementById('create-room-btn');
   if (createRoomBtn) {
     const newBtn = createRoomBtn.cloneNode(true);
     createRoomBtn.parentNode.replaceChild(newBtn, createRoomBtn);
 
-    newBtn.addEventListener('click', () => {
+    newBtn.addEventListener('click', async () => {
+      clearTeacherNotice();
+
       const topicSelect = document.getElementById('teacher-topic-select');
-      const selectedTopic = topicSelect ? topicSelect.value : 'default';
-      const selectedMode = document.getElementById('teacher-mode-select').value;
-      window.currentRoomId = 'room_' + Math.random().toString(36).substring(2, 8);
+      const modeSelect = document.getElementById('teacher-mode-select');
+      const selectedTopic = topicSelect ? topicSelect.value : '';
+      const selectedMode = modeSelect ? modeSelect.value : 'rapid';
 
-      document.getElementById('teacher-lobby-card').classList.remove('hidden');
-      document.getElementById('qr-code-section').classList.remove('hidden');
-      document.getElementById('start-quiz-session-btn').classList.remove('hidden');
-      document.getElementById('lobby-qr-img').src = '';
-      document.getElementById('lobby-student-count').textContent = '0';
-      document.getElementById('lobby-student-list').innerHTML = '';
+      const lobbyCard = document.getElementById('teacher-lobby-card');
+      const qrSection = document.getElementById('qr-code-section');
+      const startBtn = document.getElementById('start-quiz-session-btn');
+      const qrImg = document.getElementById('lobby-qr-img');
+      const countEl = document.getElementById('lobby-student-count');
+      const listEl = document.getElementById('lobby-student-list');
 
-      if (typeof socket === 'undefined') {
-        window.socket = io();
+      if (!selectedTopic || selectedTopic === 'default') {
+        if (lobbyCard) lobbyCard.classList.add('hidden');
+        showTeacherNotice('Please select a valid assigned topic before generating the QR code.');
+        return;
       }
 
-      const selectedChapter = document.getElementById('teacher-chapter-select')?.value || null;
-	const currentUser = JSON.parse(localStorage.getItem('currentUser')) || {};
-	const teacherUsername = currentUser.username || 'Teacher';
+      newBtn.disabled = true;
+      const originalText = newBtn.textContent;
+      newBtn.textContent = 'Checking MCQs...';
 
-      socket.emit('create_teacher_room', { 
-        roomId: window.currentRoomId, 
-        category: selectedTopic, 
-        mode: selectedMode,
-        teacherName: teacherUsername
-      });
+      try {
+        const hasMcqs = await topicHasQuestions(selectedTopic);
+        if (!hasMcqs) {
+          if (lobbyCard) lobbyCard.classList.add('hidden');
+          showTeacherNotice(`MCQ is not available for "${selectedTopic}". Please add MCQ before generating the QR.`);
+          return;
+        }
+
+        window.currentRoomId = 'room_' + Math.random().toString(36).substring(2, 8);
+
+        if (lobbyCard) lobbyCard.classList.remove('hidden');
+        if (qrSection) qrSection.classList.remove('hidden');
+        if (startBtn) startBtn.classList.remove('hidden');
+        if (qrImg) qrImg.src = '';
+        if (countEl) countEl.textContent = '0';
+        if (listEl) listEl.innerHTML = '';
+
+        if (typeof socket === 'undefined' && typeof io !== 'undefined') {
+          window.socket = io();
+        }
+
+        const activeSocket = typeof socket !== 'undefined' ? socket : window.socket;
+        const user = getStoredUser();
+        const teacherUsername = user.username || 'Teacher';
+
+        if (activeSocket) {
+          activeSocket.emit('create_teacher_room', {
+            roomId: window.currentRoomId,
+            category: selectedTopic,
+            mode: selectedMode,
+            teacherName: teacherUsername
+          });
+        }
+      } catch (err) {
+        console.error('Error verifying topic MCQs:', err);
+        if (lobbyCard) lobbyCard.classList.add('hidden');
+        showTeacherNotice('Unable to verify MCQs for this topic right now. Please try again.');
+      } finally {
+        newBtn.disabled = false;
+        newBtn.textContent = originalText;
+      }
     });
   }
 
   // Question Manager Controls Binding
   const showQuestionsBtn = document.getElementById('teacher-show-questions-btn');
   if (showQuestionsBtn) {
-    showQuestionsBtn.onclick = async () => {
+    showQuestionsBtn.onclick = () => {
       const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
       const topic = manageTopicSelect ? manageTopicSelect.value : 'default';
       loadQuestionsForTopic(topic);
@@ -146,7 +216,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Inject Bulk Upload UI cleanly if not already present in the DOM
   const headings = Array.from(document.querySelectorAll('h2'));
-  const managerHeading = headings.find(h => h.textContent.includes('Topic Question Bank Manager'));
+  const managerHeading = headings.find((h) => h.textContent.includes('Topic Question Bank Manager'));
   const questionManagerCard = managerHeading ? managerHeading.closest('.bg-slate-900\\/40') : null;
 
   if (questionManagerCard && !document.getElementById('bulk-upload-container')) {
@@ -156,18 +226,18 @@ document.addEventListener('DOMContentLoaded', () => {
     bulkDiv.innerHTML = `
       <div>
         <h3 class="text-xs font-semibold text-white flex items-center gap-1.5">
-          <span>📁 Bulk Upload Questions (Excel .xlsx)</span>
+          <span>Bulk Upload Questions (Excel .xlsx)</span>
         </h3>
         <p class="text-[10px] text-slate-400 mt-0.5">Columns required: <code class="text-purple-300">question, option1, option2, option3, option4, answer (0-3)</code></p>
       </div>
       <div class="flex items-center gap-2 w-full md:w-auto">
-        <input type="file" id="bulk-file-input" accept=".xlsx, .xls" class="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-500 cursor-pointer" />
-        <button id="upload-bulk-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all">
+        <input type="file" id="bulk-file-input" accept=".xlsx, .xls" class="text-xs text-slate-400" />
+        <button id="upload-bulk-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all">
           Upload Excel
         </button>
       </div>
     `;
-    
+
     const tableWrapper = questionManagerCard.querySelector('.rounded-2xl.border');
     if (tableWrapper) {
       questionManagerCard.insertBefore(bulkDiv, tableWrapper);
@@ -180,7 +250,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
       const topic = manageTopicSelect ? manageTopicSelect.value : 'default';
 
-      if (!fileInput.files || fileInput.files.length === 0) {
+      if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
         alert('Please select an Excel (.xlsx) file first!');
         return;
       }
@@ -209,112 +279,116 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Socket listeners for teacher room & lobby updates
-  setTimeout(() => {
-    if (typeof socket !== 'undefined') {
-		socket.on('room_ready', ({ qrCode, joinUrl, roomId }) => {
-        const qrImg = document.getElementById('lobby-qr-img');
-        const lobbyCard = document.getElementById('teacher-lobby-card');
-        const urlInput = document.getElementById('lobby-join-url-input');
-        const copyBtn = document.getElementById('copy-join-url-btn');
+  const activeSocket = typeof socket !== 'undefined' ? socket : window.socket;
+  if (activeSocket) {
+    window.latestLeaderboard = [];
 
-        if (qrImg) qrImg.src = qrCode;
-        if (urlInput && joinUrl) urlInput.value = joinUrl; // 👈 Populates the URL box
-        if (lobbyCard) lobbyCard.classList.remove('hidden');
+    activeSocket.on('room_ready', ({ qrCode, joinUrl }) => {
+      const qrImg = document.getElementById('lobby-qr-img');
+      const lobbyCard = document.getElementById('teacher-lobby-card');
+      const urlInput = document.getElementById('lobby-join-url-input');
+      const copyBtn = document.getElementById('copy-join-url-btn');
 
-        if (copyBtn && urlInput) {
-          copyBtn.onclick = () => {
-            navigator.clipboard.writeText(urlInput.value).then(() => {
-              copyBtn.textContent = 'Copied! ✓';
-              setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
-            });
-          };
-        }
-      });
-	  
+      if (qrImg) qrImg.src = qrCode;
+      if (urlInput && joinUrl) urlInput.value = joinUrl;
+      if (lobbyCard) lobbyCard.classList.remove('hidden');
 
-      window.latestLeaderboard = [];
+      if (copyBtn && urlInput) {
+        copyBtn.onclick = async () => {
+          const copied = window.UniverseUI && typeof window.UniverseUI.copyText === 'function'
+            ? await window.UniverseUI.copyText(urlInput.value)
+            : false;
 
-      socket.on('lobby_update', ({ players }) => {
-        const countEl = document.getElementById('lobby-student-count');
-        if (countEl) countEl.textContent = players.length;
-        
-        const list = document.getElementById('lobby-student-list');
-        if (list) {
-          list.innerHTML = '';
-          const sortedPlayers = [...players].sort((a, b) => b.score - a.score);
-          sortedPlayers.forEach((p, index) => {
-            let rankIcon = `#${index + 1}`;
-            if (index === 0) rankIcon = '🥇';
-            if (index === 1) rankIcon = '🥈';
-            if (index === 2) rankIcon = '🥉';
+          if (copied) {
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => {
+              copyBtn.textContent = 'Copy';
+            }, 2000);
+          }
+        };
+      }
+    });
 
-            list.innerHTML += `
-              <li class="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-200">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold text-sm">${rankIcon}</span>
-                  <span class="font-semibold">#${index + 1} ${p.name}</span>
-                </div>
-                <span class="font-bold text-white">${p.score} pts</span>
-              </li>
-            `;
-          });
-        }
-      });
+    activeSocket.on('lobby_update', ({ players }) => {
+      const countEl = document.getElementById('lobby-student-count');
+      if (countEl) countEl.textContent = players.length;
 
-      socket.on('teacher_leaderboard_update', (leaderboard) => {
-        window.latestLeaderboard = leaderboard;
-        const countEl = document.getElementById('lobby-student-count');
-        if (countEl) countEl.textContent = leaderboard.length;
-        
-        const list = document.getElementById('lobby-student-list');
-        if (list) {
-          list.innerHTML = '';
-          const sortedPlayers = [...leaderboard].sort((a, b) => {
-            if (b.score !== a.score) return b.score - a.score;
-            return (a.totalTime || 0) - (b.totalTime || 0);
-          });
-          
-          sortedPlayers.forEach((p, index) => {
-            let rankIcon = `#${index + 1}`;
-            if (index === 0) rankIcon = '🥇';
-            if (index === 1) rankIcon = '🥈';
-            if (index === 2) rankIcon = '🥉';
+      const list = document.getElementById('lobby-student-list');
+      if (list) {
+        list.innerHTML = '';
+        const sortedPlayers = [...players].sort((a, b) => (b.score || 0) - (a.score || 0));
+        sortedPlayers.forEach((p, index) => {
+          let rankBadge = `#${index + 1}`;
+          if (index === 0) rankBadge = '1st';
+          if (index === 1) rankBadge = '2nd';
+          if (index === 2) rankBadge = '3rd';
 
-            list.innerHTML += `
-              <li class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-200 mb-1">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold text-sm">${rankIcon}</span>
-                  <span class="font-semibold text-white">${p.name}</span>
-                </div>
-                <div class="text-right">
-                  <span class="font-bold text-emerald-400">${p.score} pts</span>
-                  <span class="text-[11px] text-slate-400 block">(${p.totalTime || 0}s)</span>
-                </div>
-              </li>
-            `;
-          });
-        }
-      });
+          list.innerHTML += `
+            <li class="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-200">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-xs px-1.5 py-0.5 rounded bg-purple-500/20 text-amber-300">${escapeTeacherHtml(rankBadge)}</span>
+                <span class="font-semibold">#${index + 1} ${escapeTeacherHtml(p.name)}</span>
+              </div>
+              <span class="font-bold text-white">${escapeTeacherHtml(p.score || 0)} pts</span>
+            </li>
+          `;
+        });
+      }
+    });
 
-      socket.on('quiz_ended', () => {
-        if (window.latestLeaderboard && window.latestLeaderboard.length > 0) {
-          showTeacherPodiumModal(window.latestLeaderboard);
-        }
-      });
-    }
-  }, 500);
+    activeSocket.on('teacher_leaderboard_update', (leaderboard) => {
+      window.latestLeaderboard = leaderboard;
+      const countEl = document.getElementById('lobby-student-count');
+      if (countEl) countEl.textContent = leaderboard.length;
+
+      const list = document.getElementById('lobby-student-list');
+      if (list) {
+        list.innerHTML = '';
+        const sortedPlayers = [...leaderboard].sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          return (a.totalTime || 0) - (b.totalTime || 0);
+        });
+
+        sortedPlayers.forEach((p, index) => {
+          let rankBadge = `#${index + 1}`;
+          if (index === 0) rankBadge = '1st';
+          if (index === 1) rankBadge = '2nd';
+          if (index === 2) rankBadge = '3rd';
+
+          list.innerHTML += `
+            <li class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-200 mb-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-xs px-1.5 py-0.5 rounded bg-purple-500/20 text-amber-300">${escapeTeacherHtml(rankBadge)}</span>
+                <span class="font-semibold text-white">${escapeTeacherHtml(p.name)}</span>
+              </div>
+              <div class="text-right">
+                <span class="font-bold text-emerald-400">${escapeTeacherHtml(p.score)} pts</span>
+                <span class="text-[11px] text-slate-400 block">(${escapeTeacherHtml(p.totalTime || 0)}s)</span>
+              </div>
+            </li>
+          `;
+        });
+      }
+    });
+
+    activeSocket.on('quiz_ended', () => {
+      if (window.latestLeaderboard && window.latestLeaderboard.length > 0) {
+        showTeacherPodiumModal(window.latestLeaderboard);
+      }
+    });
+  }
 
   const startQuizSessionBtn = document.getElementById('start-quiz-session-btn');
   if (startQuizSessionBtn) {
     startQuizSessionBtn.addEventListener('click', () => {
-      if (window.currentRoomId && typeof socket !== 'undefined') {
-        socket.emit('start_teacher_quiz', window.currentRoomId);
-        
+      const activeSocket = typeof socket !== 'undefined' ? socket : window.socket;
+      if (window.currentRoomId && activeSocket) {
+        activeSocket.emit('start_teacher_quiz', window.currentRoomId);
+
         const qrSection = document.getElementById('qr-code-section');
         if (qrSection) qrSection.classList.add('hidden');
 
-        const startBtn = document.getElementById('start-quiz-session-btn');
-        if (startBtn) startBtn.classList.add('hidden');
+        startQuizSessionBtn.classList.add('hidden');
       }
     });
   }
@@ -326,10 +400,12 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const id = document.getElementById('edit-question-id').value;
       const topicSelect = document.getElementById('modal-question-topic');
-      const topic = topicSelect ? topicSelect.value : (document.getElementById('teacher-manage-topic-select')?.value || 'default');
+      const topic = topicSelect
+        ? topicSelect.value
+        : (document.getElementById('teacher-manage-topic-select')?.value || 'default');
       const chapterSelect = document.getElementById('modal-question-chapter');
       const chapterId = chapterSelect ? (chapterSelect.value || null) : null;
-      
+
       const questionText = document.getElementById('modal-question-text').value;
       const options = [
         document.getElementById('modal-option-0').value,
@@ -337,12 +413,12 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('modal-option-2').value,
         document.getElementById('modal-option-3').value
       ];
-      const answer = parseInt(document.getElementById('modal-correct-answer').value);
+      const answer = parseInt(document.getElementById('modal-correct-answer').value, 10);
 
       const payload = { question: questionText, options, answer, category: topic, chapterId };
 
       try {
-        const url = id ? `/api/questions/${id}` : `/api/topics/${encodeURIComponent(topic)}/questions`;
+        const url = id ? `/api/questions/${encodeURIComponent(id)}` : `/api/topics/${encodeURIComponent(topic)}/questions`;
         const method = id ? 'PUT' : 'POST';
 
         const res = await fetch(url, {
@@ -364,7 +440,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-
   const modeSelect = document.getElementById('teacher-mode-select');
   const chapterContainer = document.getElementById('chapter-select-container');
   const topicSelect = document.getElementById('teacher-topic-select');
@@ -375,7 +450,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (chapterContainer) {
         chapterContainer.classList.toggle('hidden', !isChapterMode);
       }
-      if (isChapterMode && topicSelect) {
+      if (isChapterMode && topicSelect && typeof updateChapterDropdownForSession === 'function') {
         updateChapterDropdownForSession(topicSelect.value);
       }
     });
@@ -383,7 +458,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (topicSelect) {
     topicSelect.addEventListener('change', (e) => {
-      if (modeSelect && modeSelect.value.startsWith('chapter_')) {
+      clearTeacherNotice();
+      if (modeSelect && modeSelect.value.startsWith('chapter_') && typeof updateChapterDropdownForSession === 'function') {
         updateChapterDropdownForSession(e.target.value);
       }
     });
@@ -392,20 +468,29 @@ document.addEventListener('DOMContentLoaded', () => {
   const openChapterBtn = document.getElementById('open-add-chapter-modal-btn');
   if (openChapterBtn) {
     openChapterBtn.onclick = () => {
-      document.getElementById('edit-chapter-id').value = '';
-      document.getElementById('chapterForm').reset();
-      
+      const editChapterId = document.getElementById('edit-chapter-id');
+      const chapterForm = document.getElementById('chapterForm');
+      const chapterModal = document.getElementById('chapterModal');
+      if (editChapterId) editChapterId.value = '';
+      if (chapterForm) chapterForm.reset();
+
       const titleEl = document.getElementById('chapter-modal-title');
       if (titleEl) titleEl.textContent = 'Add Chapter';
 
-      const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
-      const topics = currentUser.assignedTopics || ['default'];
+      const user = getStoredUser();
+      const topics = user.assignedTopics || ['default'];
       const modalTopicSelect = document.getElementById('modal-chapter-topic');
       if (modalTopicSelect) {
-        modalTopicSelect.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
+        modalTopicSelect.innerHTML = '';
+        topics.forEach((t) => {
+          const opt = document.createElement('option');
+          opt.value = t;
+          opt.textContent = t;
+          modalTopicSelect.appendChild(opt);
+        });
       }
 
-      document.getElementById('chapterModal').classList.remove('hidden');
+      if (chapterModal) chapterModal.classList.remove('hidden');
     };
   }
 
@@ -418,7 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const topic = document.getElementById('modal-chapter-topic').value;
       const content = document.getElementById('modal-chapter-content').value;
 
-      const url = chapterId ? `/api/chapters/${chapterId}` : '/api/chapters';
+      const url = chapterId ? `/api/chapters/${encodeURIComponent(chapterId)}` : '/api/chapters';
       const method = chapterId ? 'PUT' : 'POST';
 
       try {
@@ -431,7 +516,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (data.success) {
           document.getElementById('chapterModal').classList.add('hidden');
-          loadChapters();
+          if (typeof loadChapters === 'function') loadChapters();
         } else {
           alert(data.message || 'Error saving chapter');
         }
@@ -440,6 +525,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+
+  renderTeacherIcons(document);
 });
 
 async function loadQuestionsForTopic(topic) {
@@ -453,21 +540,47 @@ async function loadQuestionsForTopic(topic) {
 
     if (data.success && data.questions.length > 0) {
       tbody.innerHTML = '';
+      teacherQuestionsCache.clear();
+
       data.questions.forEach((q) => {
-        const optionsHtml = q.options.map((opt, idx) => `<span class="${idx === (q.answer !== undefined ? q.answer : q.correctAnswer) ? 'text-emerald-400 font-bold' : 'text-slate-300'}">${idx + 1}. ${opt}</span>`).join('<br>');
-        tbody.innerHTML += `
-          <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
-            <td class="px-4 py-3 text-xs text-slate-200 font-medium max-w-xs">${q.question || q.questionText}</td>
-            <td class="px-4 py-3 text-xs">${optionsHtml}</td>
-            <td class="px-4 py-3 text-xs text-emerald-300 font-semibold">Option ${(q.answer !== undefined ? q.answer : q.correctAnswer) + 1}</td>
-            <td class="px-4 py-3 text-xs text-right space-x-2">
-              <button onclick='editQuestion(${JSON.stringify(q)})' class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
-              <button onclick='deleteQuestion("${q._id || q.id}")' class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
-            </td>
-          </tr>
+        const qId = String(q._id || q.id || '');
+        if (qId) teacherQuestionsCache.set(qId, q);
+
+        const correctIdx = q.answer !== undefined ? q.answer : q.correctAnswer;
+        const optionsList = Array.isArray(q.options) ? q.options : [];
+        const optionsHtml = optionsList
+          .map((opt, idx) => {
+            const cls = idx === correctIdx ? 'text-emerald-300 font-bold' : 'text-slate-300';
+            return `<span class="${cls}">${idx + 1}. ${escapeTeacherHtml(opt)}</span>`;
+          })
+          .join('<br>');
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-white/5 hover:bg-white/5 transition-colors';
+        tr.innerHTML = `
+          <td class="px-4 py-3 text-xs text-slate-200 font-medium">${escapeTeacherHtml(q.question || q.questionText)}</td>
+          <td class="px-4 py-3 text-xs">${optionsHtml}</td>
+          <td class="px-4 py-3 text-xs text-emerald-300 font-semibold">Option ${Number(correctIdx) + 1}</td>
+          <td class="px-4 py-3 text-xs text-right">
+            <button type="button" class="edit-q-btn px-2.5 py-1.5 rounded-lg bg-purple-500/20 text-purple-300">Edit</button>
+            <button type="button" class="del-q-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-400">Delete</button>
+          </td>
         `;
+
+        const editBtn = tr.querySelector('.edit-q-btn');
+        if (editBtn) {
+          editBtn.addEventListener('click', () => editQuestion(qId));
+        }
+
+        const delBtn = tr.querySelector('.del-q-btn');
+        if (delBtn) {
+          delBtn.addEventListener('click', () => deleteQuestion(qId));
+        }
+
+        tbody.appendChild(tr);
       });
-      if (typeof lucide !== 'undefined') lucide.createIcons();
+
+      renderTeacherIcons(tbody);
     } else {
       tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No questions found for this topic. Click "Add Question" to create one.</td></tr>`;
     }
@@ -481,33 +594,41 @@ async function openQuestionModal(question = null) {
   const title = document.getElementById('question-modal-title');
   document.getElementById('edit-question-id').value = question ? (question._id || question.id) : '';
 
-  // Get teacher's assigned topics
-  const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
-  const topics = currentUser.assignedTopics && currentUser.assignedTopics.length > 0 ? currentUser.assignedTopics : ['default'];
+  const currentUser = getStoredUser();
+  const topics = Array.isArray(currentUser.assignedTopics) && currentUser.assignedTopics.length > 0
+    ? currentUser.assignedTopics
+    : ['default'];
   const currentManageTopic = document.getElementById('teacher-manage-topic-select')?.value || topics[0];
 
-  // Populate topic dropdown
   const topicSelect = document.getElementById('modal-question-topic');
   if (topicSelect) {
-    topicSelect.innerHTML = topics.map(t => `<option value="${t}" ${t === (question?.category || currentManageTopic) ? 'selected' : ''}>${t}</option>`).join('');
-  }
-
-  // Populate chapter dropdown for selected topic
-  await updateChapterDropdownForModal(topicSelect?.value, question?.chapterId);
-
-  // When teacher changes the topic in modal, update chapter choices dynamically
-  if (topicSelect) {
+    topicSelect.innerHTML = '';
+    topics.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      if (t === (question?.category || currentManageTopic)) opt.selected = true;
+      topicSelect.appendChild(opt);
+    });
     topicSelect.onchange = (e) => updateChapterDropdownForModal(e.target.value);
   }
 
-  document.getElementById('modal-question-text').value = question ? (question.question || question.questionText) : '';
-  for (let i = 0; i < 4; i++) {
-    document.getElementById(`modal-option-${i}`).value = question && question.options ? question.options[i] : '';
-  }
-  document.getElementById('modal-correct-answer').value = question ? (question.answer !== undefined ? question.answer : question.correctAnswer) : '0';
+  await updateChapterDropdownForModal(topicSelect?.value, question?.chapterId);
 
-  title.textContent = question ? 'Edit Question' : 'Add New Question';
-  modal.classList.remove('hidden');
+  document.getElementById('modal-question-text').value = question ? (question.question || question.questionText || '') : '';
+  for (let i = 0; i < 4; i++) {
+    document.getElementById(`modal-option-${i}`).value = question && Array.isArray(question.options) ? (question.options[i] || '') : '';
+  }
+  document.getElementById('modal-correct-answer').value = question
+    ? String(question.answer !== undefined ? question.answer : (question.correctAnswer ?? 0))
+    : '0';
+
+  if (title) title.textContent = question ? 'Edit Question' : 'Add New Question';
+  if (window.UniverseUI && typeof window.UniverseUI.openModal === 'function') {
+    window.UniverseUI.openModal(modal);
+  } else if (modal) {
+    modal.classList.remove('hidden');
+  }
 }
 
 async function updateChapterDropdownForModal(topic, selectedChapterId = '') {
@@ -517,27 +638,36 @@ async function updateChapterDropdownForModal(topic, selectedChapterId = '') {
   try {
     const res = await fetch('/api/chapters');
     const data = await res.json();
-    const chapters = data.success ? data.chapters.filter(c => c.topic === topic) : [];
+    const chapters = data.success ? data.chapters.filter((c) => c.topic === topic) : [];
 
-    chapterSelect.innerHTML = `<option value="">-- General Topic Question --</option>` + 
-      chapters.map(c => `<option value="${c.chapterId}" ${c.chapterId === selectedChapterId ? 'selected' : ''}>${c.title}</option>`).join('');
+    chapterSelect.innerHTML =
+      `<option value="">-- General Topic Question --</option>` +
+      chapters
+        .map((c) => `<option value="${escapeTeacherHtml(c.chapterId)}" ${c.chapterId === selectedChapterId ? 'selected' : ''}>${escapeTeacherHtml(c.title)}</option>`)
+        .join('');
   } catch (err) {
     console.error('Failed to load chapters for question modal:', err);
   }
 }
 
 function closeQuestionModal() {
-  document.getElementById('questionModal').classList.add('hidden');
+  const modal = document.getElementById('questionModal');
+  if (window.UniverseUI && typeof window.UniverseUI.closeModal === 'function') {
+    window.UniverseUI.closeModal(modal);
+  } else if (modal) {
+    modal.classList.add('hidden');
+  }
 }
 
-window.editQuestion = function(q) {
-  openQuestionModal(q);
+window.editQuestion = function (questionOrId) {
+  const q = typeof questionOrId === 'string' ? teacherQuestionsCache.get(questionOrId) : questionOrId;
+  if (q) openQuestionModal(q);
 };
 
-window.deleteQuestion = async function(id) {
-  if (!confirm('Are you sure you want to delete this question?')) return;
+window.deleteQuestion = async function (id) {
+  if (!id || !confirm('Are you sure you want to delete this question?')) return;
   try {
-    const res = await fetch(`/api/questions/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/questions/${encodeURIComponent(id)}`, { method: 'DELETE' });
     const data = await res.json();
     if (data.success) {
       const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
@@ -556,7 +686,7 @@ function showTeacherPodiumModal(leaderboard) {
     if (b.score !== a.score) return b.score - a.score;
     return (a.totalTime || 0) - (b.totalTime || 0);
   });
-  
+
   const top1 = sorted[0] || { name: 'N/A', score: 0, totalTime: 0 };
   const top2 = sorted[1] || { name: 'N/A', score: 0, totalTime: 0 };
   const top3 = sorted[2] || { name: 'N/A', score: 0, totalTime: 0 };
@@ -565,59 +695,58 @@ function showTeacherPodiumModal(leaderboard) {
   if (existingModal) existingModal.remove();
 
   const modalHtml = `
-    <div id="podium-celebration-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-fade-in">
-      <div class="bg-slate-900 border border-purple-500/40 p-8 rounded-3xl w-full max-w-lg shadow-2xl text-center relative overflow-hidden space-y-6">
+    <div id="podium-celebration-modal" style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 23, 0.82); padding: 16px;">
+      <div style="background: #0f172a; border: 1px solid rgba(168, 85, 247, 0.35); padding: 24px; border-radius: 24px; width: 100%; max-width: 560px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75); text-align: center; color: #f8fafc;">
         
-        <div class="absolute -top-24 -left-24 w-48 h-48 bg-purple-600/20 rounded-full blur-3xl pointer-events-none"></div>
-
-        <div class="flex justify-center mb-2">
-          <img src="../../images/celebration.gif" alt="Celebration" class="w-24 h-24 object-contain rounded-2xl shadow-lg border border-white/10" />
+        <!-- UPDATED FIREWORK BOX (replaces <div class="flex justify-center mb-2">...</div>) -->
+        <div style="display: block; width: 100%; height: 160px; margin-bottom: 18px; border-radius: 16px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.14); background: #090d1e;">
+          <img
+            src="/images/celebration.gif"
+            alt="Celebration"
+            onerror="this.parentElement.style.display='none';"
+            style="display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: cover;"
+          />
         </div>
 
-        <div>
-          <h2 class="text-2xl font-bold text-white tracking-tight">🏆 Quiz Winners Podium 🏆</h2>
-          <p class="text-xs text-slate-400 mt-1">Ranked by highest score, with total time as tie-breaker</p>
+        <div style="margin-bottom: 18px;">
+          <h2 style="font-size: 22px; font-weight: 700; color: #ffffff; margin: 0 0 4px 0;">Quiz Winners Podium</h2>
+          <p style="font-size: 12px; color: #94a3b8; margin: 0;">Ranked by highest score, with total time as tie-breaker</p>
         </div>
 
-        <div class="grid grid-cols-3 gap-3 items-end pt-2">
-          
-          <!-- 2nd Place -->
-          <div class="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex flex-col items-center justify-center space-y-1 shadow-md transform -translate-y-2">
-            <span class="text-3xl animate-bounce"><img src="../images/rank-2.png" alt="1st Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
-            <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${top2.name}">${top2.name}</div>
-            <div class="text-xs font-bold text-slate-200">${top2.score} pts</div>
-            <div class="text-[10px] text-slate-400">(${top2.totalTime || 0}s)</div>
-            <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold mt-1">2nd Place</div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; margin-bottom: 20px;">
+          <div style="padding: 14px 10px; border-radius: 16px; background: #1e293b; border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; align-items: center; gap: 4px;">
+            <img src="/images/rank-2.png" alt="2nd Place" style="width: 56px; height: 56px; max-width: 56px; max-height: 56px; object-fit: contain; display: block; margin-bottom: 4px;" />
+            <div style="font-size: 12px; font-weight: 600; color: #e2e8f0; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeTeacherHtml(top2.name)}</div>
+            <div style="font-size: 13px; font-weight: 700; color: #f8fafc;">${escapeTeacherHtml(top2.score)} pts</div>
+            <div style="font-size: 11px; color: #94a3b8;">(${escapeTeacherHtml(top2.totalTime || 0)}s)</div>
+            <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; font-weight: 700; margin-top: 4px;">2nd Place</div>
           </div>
 
-          <!-- 1st Place -->
-          <div class="p-5 rounded-2xl bg-gradient-to-b from-amber-500/20 to-purple-600/20 border border-amber-500/40 flex flex-col items-center justify-center space-y-1.5 shadow-xl transform -translate-y-4">
-            <span class="text-3xl animate-bounce"><img src="../images/rank-1.png" alt="1st Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
-            <div class="text-xs font-bold text-white truncate w-full" title="${top1.name}">${top1.name}</div>
-            <div class="text-sm font-extrabold text-amber-300">${top1.score} pts</div>
-            <div class="text-[11px] text-amber-200/80">(${top1.totalTime || 0}s)</div>
-            <div class="text-[10px] uppercase tracking-wider text-amber-400 font-bold mt-1">1st Place</div>
+          <div style="padding: 18px 12px; border-radius: 16px; background: linear-gradient(180deg, rgba(234, 179, 8, 0.16), #1e293b); border: 1px solid rgba(250, 204, 21, 0.45); display: flex; flex-direction: column; align-items: center; gap: 4px; transform: translateY(-6px);">
+            <img src="/images/rank-1.png" alt="1st Place" style="width: 68px; height: 68px; max-width: 68px; max-height: 68px; object-fit: contain; display: block; margin-bottom: 4px;" />
+            <div style="font-size: 13px; font-weight: 700; color: #ffffff; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeTeacherHtml(top1.name)}</div>
+            <div style="font-size: 14px; font-weight: 700; color: #fde047;">${escapeTeacherHtml(top1.score)} pts</div>
+            <div style="font-size: 11px; color: #fde047;">(${escapeTeacherHtml(top1.totalTime || 0)}s)</div>
+            <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #facc15; font-weight: 700; margin-top: 4px;">1st Place</div>
           </div>
 
-          <!-- 3rd Place -->
-          <div class="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex flex-col items-center justify-center space-y-1 shadow-md">
-            <span class="text-3xl animate-bounce"><img src="../images/rank-3.png" alt="1st Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
-            <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${top3.name}">${top3.name}</div>
-            <div class="text-xs font-bold text-slate-200">${top3.score} pts</div>
-            <div class="text-[10px] text-slate-400">(${top3.totalTime || 0}s)</div>
-            <div class="text-[9px] uppercase tracking-wider text-amber-600 font-bold mt-1">3rd Place</div>
+          <div style="padding: 14px 10px; border-radius: 16px; background: #1e293b; border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; align-items: center; gap: 4px;">
+            <img src="/images/rank-3.png" alt="3rd Place" style="width: 56px; height: 56px; max-width: 56px; max-height: 56px; object-fit: contain; display: block; margin-bottom: 4px;" />
+            <div style="font-size: 12px; font-weight: 600; color: #e2e8f0; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeTeacherHtml(top3.name)}</div>
+            <div style="font-size: 13px; font-weight: 700; color: #f8fafc;">${escapeTeacherHtml(top3.score)} pts</div>
+            <div style="font-size: 11px; color: #94a3b8;">(${escapeTeacherHtml(top3.totalTime || 0)}s)</div>
+            <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #fb923c; font-weight: 700; margin-top: 4px;">3rd Place</div>
           </div>
-
         </div>
 
-        <button onclick="document.getElementById('podium-celebration-modal').remove()" class="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">
+        <button type="button" onclick="document.getElementById('podium-celebration-modal').remove()" style="width: 100%; padding: 12px 16px; border-radius: 12px; background: #9333ea; color: #ffffff; font-size: 12px; font-weight: 600; border: none; cursor: pointer;">
           Close Podium & View Full Leaderboard
         </button>
-
       </div>
     </div>
   `;
 
   document.body.insertAdjacentHTML('beforeend', modalHtml);
+  renderTeacherIcons(document.getElementById('podium-celebration-modal'));
 }
 

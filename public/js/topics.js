@@ -1,10 +1,13 @@
 // --- Topic Master Management Script ---
 
 async function loadTopicsMaster() {
+  const ui = window.UniverseUI || {};
+  const esc = ui.escapeHtml || ((v) => String(v ?? ''));
+
   try {
     const res = await fetch('/api/admin/topics');
     const data = await res.json();
-    
+
     if (data.success) {
       const checkboxContainer = document.getElementById('user-topics-checkboxes');
       const editCheckboxContainer = document.getElementById('edit-user-topics-checkboxes');
@@ -14,57 +17,64 @@ async function loadTopicsMaster() {
       if (editCheckboxContainer) editCheckboxContainer.innerHTML = '';
       if (tagsContainer) tagsContainer.innerHTML = '';
 
-      if (data.topics.length === 0) {
-        if (checkboxContainer) checkboxContainer.innerHTML = '<span class="text-xs text-slate-500">No topics found. Add one above!</span>';
-        if (editCheckboxContainer) editCheckboxContainer.innerHTML = '<span class="text-xs text-slate-500">No topics found.</span>';
+      if (!data.topics || data.topics.length === 0) {
+        if (checkboxContainer) {
+          checkboxContainer.innerHTML = '<span class="text-xs text-slate-500">No topics found. Add one above!</span>';
+        }
+        if (editCheckboxContainer) {
+          editCheckboxContainer.innerHTML = '<span class="text-xs text-slate-500">No topics found.</span>';
+        }
         return;
       }
 
-      data.topics.forEach(t => {
-        // Render tag badges in Admin Dashboard
+      data.topics.forEach((t) => {
+        const safeName = esc(t.name);
+
         if (tagsContainer) {
           tagsContainer.innerHTML += `
-            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-300 font-medium">
-              ${t.name}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 font-medium">
+              <span data-icon="check"></span>
+              <span>${safeName}</span>
             </span>
           `;
         }
 
-        // Render checkboxes for Create User Form
         if (checkboxContainer) {
           checkboxContainer.innerHTML += `
-            <label class="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <input type="checkbox" name="selectedTopics" value="${t.name}" class="topic-checkbox accent-purple-500 rounded">
-              <span>${t.name}</span>
+            <label class="inline-flex items-center gap-2 text-xs text-slate-200">
+              <input type="checkbox" name="selectedTopics" value="${safeName}" class="topic-checkbox" />
+              <span>${safeName}</span>
             </label>
           `;
         }
 
-        // Render checkboxes for Edit User Modal
         if (editCheckboxContainer) {
           editCheckboxContainer.innerHTML += `
-            <label class="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <input type="checkbox" name="editSelectedTopics" value="${t.name}" class="edit-topic-checkbox accent-purple-500 rounded">
-              <span>${t.name}</span>
+            <label class="inline-flex items-center gap-2 text-xs text-slate-200">
+              <input type="checkbox" name="editSelectedTopics" value="${safeName}" class="edit-topic-checkbox" />
+              <span>${safeName}</span>
             </label>
           `;
         }
       });
+
+      if (ui.renderIcons) ui.renderIcons(document);
     }
   } catch (err) {
     console.error('Failed to load topic list:', err);
   }
 }
 
-// Handle adding new topic via form submission
 document.addEventListener('DOMContentLoaded', () => {
   const createTopicForm = document.getElementById('createTopicForm');
   if (createTopicForm) {
     createTopicForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const nameInput = document.getElementById('new-topic-name');
-      const name = nameInput.value.trim();
-      
+      const name = nameInput ? nameInput.value.trim() : '';
+
+      if (!name) return;
+
       try {
         const res = await fetch('/api/admin/topics', {
           method: 'POST',
@@ -72,10 +82,10 @@ document.addEventListener('DOMContentLoaded', () => {
           body: JSON.stringify({ name })
         });
         const data = await res.json();
-        
+
         if (data.success) {
-          nameInput.value = '';
-          loadTopicsMaster(); // Refresh master list & checkboxes immediately
+          if (nameInput) nameInput.value = '';
+          loadTopicsMaster();
         } else {
           alert(data.message);
         }

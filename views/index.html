@@ -5,17 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NodeQuiz - Portal Authentication</title>
   
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-  
+  <link rel="stylesheet" href="/universe.css">
+  <script src="/universe.js" defer></script>
+ 
   <!-- Socket.io Client -->
   <script src="/socket.io/socket.io.js"></script>
-	<script>
-	  const socket = io();
-	</script>  
+  <script>
+    const socket = io();
+  </script>  
 
   <!-- Modular Frontend Scripts -->
   <script src="/js/topics.js" defer></script>
@@ -89,7 +86,7 @@
             <div>
               <label class="block text-xs font-medium text-slate-300 mb-1.5 ml-1">Username</label>
               <div class="relative">
-                <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 <input id="input-username" type="text" required placeholder="e.g. admin or teacher1" class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all" />
               </div>
             </div>
@@ -97,7 +94,7 @@
             <div>
               <label class="block text-xs font-medium text-slate-300 mb-1.5 ml-1">Password</label>
               <div class="relative">
-                <i data-lucide="key" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                <i data-lucide="key" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 <input id="input-password" type="password" required placeholder="••••••••" class="w-full pl-10 pr-10 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all" />
               </div>
             </div>
@@ -146,7 +143,7 @@
         </div>
       </div>
 
-      <!-- 🌟 LIVE ACTIVE SESSIONS MONITORING DASHBOARD -->
+      <!-- LIVE ACTIVE SESSIONS MONITORING DASHBOARD -->
       <section class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl space-y-6">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div>
@@ -364,7 +361,7 @@
     </div>
   </div>
 
-  <!-- 🌟 REAL-TIME LEADERBOARD INSPECTOR MODAL FOR INDEX VIEW -->
+  <!-- REAL-TIME LEADERBOARD INSPECTOR MODAL FOR INDEX VIEW -->
   <div id="adminLeaderboardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md">
     <div class="bg-slate-900 border border-white/15 p-6 rounded-3xl w-full max-w-2xl shadow-2xl relative max-h-[85vh] flex flex-col">
       <div class="flex items-center justify-between border-b border-white/10 pb-4">
@@ -409,7 +406,9 @@
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (window.UniverseUI && typeof window.UniverseUI.renderIcons === 'function') {
+        window.UniverseUI.renderIcons(document);
+      }
     });
   </script>
 </body>
